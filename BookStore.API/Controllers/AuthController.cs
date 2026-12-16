@@ -1,10 +1,11 @@
-﻿using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
-using BookStore.API.DTOs;
+﻿using BookStore.API.DTOs;
+using BookStore.API.Exceptions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
 
 namespace BookStore.API.Controllers;
 
@@ -25,11 +26,11 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Register([FromBody] RegisterDto dto)
     {
         if (!ModelState.IsValid)
-            return BadRequest(ModelState);
+            return ValidationProblem(ModelState);
 
         var existingUser = await _userManager.FindByEmailAsync(dto.Email);
         if (existingUser is not null)
-            return BadRequest(new { message = "Email is already registered." });
+            throw new ConflictException("Email is already registered.");
 
         var user = new IdentityUser
         {
@@ -39,7 +40,14 @@ public class AuthController : ControllerBase
 
         var result = await _userManager.CreateAsync(user, dto.Password);
         if (!result.Succeeded)
-            return BadRequest(result.Errors);
+        {
+            foreach (var error in result.Errors)
+                ModelState.AddModelError(error.Code, error.Description);
+
+            return ValidationProblem(ModelState);
+        }
+
+        await _userManager.AddToRoleAsync(user, "Customer");
 
         return Ok(new { message = "Account created successfully." });
     }
@@ -48,7 +56,7 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Login([FromBody] LoginDto dto)
     {
         if (!ModelState.IsValid)
-            return BadRequest(ModelState);
+            return ValidationProblem(ModelState);
 
         var user = await _userManager.FindByEmailAsync(dto.Email);
         if (user is null)
@@ -58,16 +66,18 @@ public class AuthController : ControllerBase
         if (!isPasswordValid)
             return Unauthorized(new { message = "Invalid credentials." });
 
-        var token = GenerateJwtToken(user);
+        var roles = await _userManager.GetRolesAsync(user);
+        var token = GenerateJwtToken(user, roles);
 
         return Ok(new
         {
             token,
-            email = user.Email
+            email = user.Email,
+            roles
         });
     }
 
-    private string GenerateJwtToken(IdentityUser user)
+    private string GenerateJwtToken(IdentityUser user, IList<string> roles)
     {
         var jwtSettings = _configuration.GetSection("JwtSettings");
         var secretKey = jwtSettings["Key"]!;
@@ -81,6 +91,11 @@ public class AuthController : ControllerBase
             new Claim(JwtRegisteredClaimNames.Sub, user.Id),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
+
+        foreach (var role in roles)
+        {
+            claims.Add(new Claim(ClaimTypes.Role, role));
+        }
 
         var durationMinutes = int.TryParse(jwtSettings["DurationInMinutes"], out var mins) ? mins : 60;
 

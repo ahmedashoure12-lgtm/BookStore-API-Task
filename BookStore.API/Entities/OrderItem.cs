@@ -1,4 +1,5 @@
-﻿using System.ComponentModel.DataAnnotations.Schema;
+﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace BookStore.API.Entities;
 
@@ -8,9 +9,13 @@ public class OrderItem
 
     public int Quantity { get; set; }
 
-    // بنحفظ سعر الوحدة وقت الشراء عشان لو سعر الكتاب اتغير بعدين في جدول Books ميغيرش تاريخ الطلب القديم
+    // سعر الوحدة بعد الخصم وقت الشراء. لو سعر الكتاب اتغير بعدين، الطلب القديم مايتأثرش
     [Column(TypeName = "decimal(18,2)")]
     public decimal UnitPrice { get; set; }
+
+    // نسخة من عنوان الكتاب وقت الشراء
+    [MaxLength(200)]
+    public string BookTitle { get; set; } = string.Empty;
 
     public int OrderId { get; set; }
     public Order Order { get; set; } = null!;
